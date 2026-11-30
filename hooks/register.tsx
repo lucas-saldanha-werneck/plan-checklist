@@ -101,6 +101,8 @@ let fileRequirePlanFirst: boolean | null = null
 // The gate as read at session start. It stays fixed for the session, so the
 // system prompt and the gate always agree; a changed file applies next session.
 let sessionRequirePlanFirst = false
+// The id of the one-step plan made when Claude skipped plan_steps (null when none).
+let autoTaskId: string | null = null
 // Running /stack failed: the own pane shows the full checklist instead.
 let stackUnreachable = false
 // Whether the person reads from Remote Control (phone or claude.ai), where no side pane shows, is
@@ -635,7 +637,8 @@ export const register: Register = (on, options) => {
     let autoPlanned = false
     if (sessionRequirePlanFirst && isActive && !list.isPlanned && !ALWAYS_ALLOWED.has(tool)) {
       const hasTitle = list.title !== '' && list.title !== 'Working on it'
-      await replaceTasks($, [newTask(makeId(), hasTitle ? cleanName(`Work on: ${list.title}`) : 'Work on your request', 'upcoming')])
+      autoTaskId = makeId()
+      await replaceTasks($, [newTask(autoTaskId, hasTitle ? cleanName(`Work on: ${list.title}`) : 'Work on your request', 'upcoming')])
       autoPlanned = true
     }
 
@@ -772,12 +775,17 @@ export const register: Register = (on, options) => {
       await setPhase($, 'stopped')
     } else if (list.phase === 'stuck' && list.stuckReason === SAID_NO) {
       // "You said no" stays up until the person replies.
+    } else if (autoTaskId !== null && list.tasks.length === 1 && list.tasks[0]?.id === autoTaskId) {
+      // Only the automatic step is left and Claude ended the turn normally: the job is done,
+      // not paused (a one-step plan Claude never replaced has no "last step" to wait for).
+      await finishJob($)
     } else if (list.isPlanned && list.tasks.some(task => task.status !== 'done')) {
       await setPhase($, 'needsYou', { needsYouReason: ENDED_EARLY })
     } else {
       await finishJob($)
     }
     lastErrorKind = null
+    autoTaskId = null
     return result
   })
 

@@ -2,6 +2,10 @@
 
 Versions are the `version` in `.claude-plugin/plugin.json`. Newest first.
 
+## 0.5.1 (2026-11-30)
+
+- A turn that ends with only the automatic step left (Claude never called plan_steps, for a one-step job) now marks the job done instead of "paused · Claude stopped before the last step".
+
 ## 0.5.0 (2026-11-30)
 - `require_plan_first` no longer refuses tools. When Claude skips `plan_steps`, the checklist gets a one-step plan made from the request ("Work on: ..." or "Work on your request"), the tool runs, and its result carries a short reminder to call `plan_steps` with the full plan, which replaces the automatic step. Subagents, ToolSearch, to-do tools, AskUserQuestion and `log_assumption` are not affected. `false` still adds nothing.
 
