@@ -381,6 +381,24 @@ for (const surface of SURFACES) {
       expect((await paneTexts($, OWN_PANE, surface)).join('\n')).toContain('Work on your request')
     })
 
+    test('a turn that ends with only the automatic step says done, not paused', { options: { require_plan_first: true } }, async ($, on) => {
+      const world = await boot($, on, { surface })
+      await startJob($, 'Tell me the time')
+      await call($, { tool: 'Bash', command: 'date' })
+      await $.turn.complete({ answer: 'It is 10:53.', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
+      expect(world.opened.at(-1)).toBe('plan-checklist:Plan · done')
+      expect((await paneTexts($, OWN_PANE, surface)).join('\n')).not.toContain('Claude stopped before the last step')
+    })
+
+    test('a full plan that replaced the automatic step still says paused when it ends early', { options: { require_plan_first: true } }, async ($, on) => {
+      const world = await boot($, on, { surface })
+      await startJob($, 'Build the page')
+      await call($, { tool: 'Bash', command: 'ls' })
+      await call($, { tool: PLAN, steps: ['Read your notes', 'Build the page'] })
+      await $.turn.complete({ answer: 'Waiting.', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
+      expect(world.opened.at(-1)).toBe('plan-checklist:Plan · paused')
+    })
+
     test('a long request gives a name of 40 characters at most', { options: { require_plan_first: true } }, async ($, on) => {
       await boot($, on, { surface })
       await startJob($, 'Please translate my whole resume into Portuguese and then email it to everyone I know')
