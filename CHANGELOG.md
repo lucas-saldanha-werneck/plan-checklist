@@ -2,6 +2,9 @@
 
 Versions are the `version` in `.claude-plugin/plugin.json`. Newest first.
 
+## 0.5.0 (2026-11-30)
+- `require_plan_first` no longer refuses tools. When Claude skips `plan_steps`, the checklist gets a one-step plan made from the request ("Work on: ..." or "Work on your request"), the tool runs, and its result carries a short reminder to call `plan_steps` with the full plan, which replaces the automatic step. Subagents, ToolSearch, to-do tools, AskUserQuestion and `log_assumption` are not affected. `false` still adds nothing.
+
 ## 0.4.1 (2026-11-22)
 - Fix: when side-stack loads late, the own pane no longer stays open as a separate tab. The host is looked for again at 5 s, 15 s and 60 s (stack-guest.tsx, byte-identical copy of side-stack 0.5.2); if the own pane renders while stacked it now closes itself.
 
