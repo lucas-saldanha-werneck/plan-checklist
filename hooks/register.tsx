@@ -83,7 +83,9 @@ function guide(requirePlanFirst: boolean): string {
     '- If this session has TodoWrite or TaskCreate, you may use the to-do list as the plan instead of `plan_steps`.',
   ]
   if (requirePlanFirst) {
-    lines.push('- Other tools are refused until `plan_steps` (or a to-do list) has set the plan for the request.')
+    lines.push(
+      '- If you skip `plan_steps`, the checklist gets a one-step plan made from the request and your tool runs anyway. Call `plan_steps` with the full plan as soon as you notice.',
+    )
   }
   return lines.join('\n')
 }
@@ -337,6 +339,10 @@ async function startJob($: EngineInterface, text: string): Promise<void> {
   await update($, checklistAtom, () => list)
   await showChecklist($)
   await syncTitle($)
+}
+
+function autoPlanReminder($: EngineInterface): string {
+  return `Plan checklist: you did not call ${toolName($, 'plan_steps')}, so the checklist now shows one automatic step made from the request. Call ${toolName($, 'plan_steps')} now with every step of the job in plain English (load it with ToolSearch if it is deferred); it replaces the automatic step.`
 }
 
 async function ensureJob($: EngineInterface): Promise<void> {
@@ -624,18 +630,25 @@ export const register: Register = (on, options) => {
     const list = await read($, checklistAtom)
     const isActive = list !== null && (list.phase === 'working' || list.phase === 'needsYou' || list.phase === 'stuck')
 
+    // Claude skipped plan_steps: make a one-step plan from the request, let the tool run, and
+    // remind Claude (in the tool result) to replace it with the full plan.
+    let autoPlanned = false
     if (sessionRequirePlanFirst && isActive && !list.isPlanned && !ALWAYS_ALLOWED.has(tool)) {
-      return {
-        deny: `Plan checklist: call ${toolName($, 'plan_steps')} first with every step of the job in plain English (load it with ToolSearch if it is deferred), then try again.`,
-      }
+      const hasTitle = list.title !== '' && list.title !== 'Working on it'
+      await replaceTasks($, [newTask(makeId(), hasTitle ? cleanName(`Work on: ${list.title}`) : 'Work on your request', 'upcoming')])
+      autoPlanned = true
     }
 
     if (isActive && list.phase === 'needsYou') await setPhase($, 'working')
 
     if (tool === 'AskUserQuestion' && isActive) await setPhase($, 'needsYou', { needsYouReason: HAS_QUESTION })
 
-    const ran = await next(e)
-    if (ran.deny !== undefined) return ran
+    const rawRan = await next(e)
+    if (rawRan.deny !== undefined) return rawRan
+    const ran =
+      autoPlanned && 'result' in rawRan && rawRan.result !== undefined
+        ? { ...rawRan, context: [...(rawRan.context ?? []), autoPlanReminder($)] }
+        : rawRan
 
     // Only a to-do list the tool accepted, with at least one item, becomes the plan.
     if (tool === 'TodoWrite' && ran.isError !== true && Array.isArray(input.todos) && input.todos.length > 0) {

@@ -350,28 +350,60 @@ for (const surface of SURFACES) {
       expect(ran.deny).toBeUndefined()
     })
 
-    test('on in the config file: refused before a plan, allowed after', async ($, on) => {
+    test('on in the config file: a one-step plan is made, the tool runs, plan_steps replaces it', async ($, on) => {
       await boot($, on, { surface, files: { [CONFIG]: JSON.stringify({ require_plan_first: true }) } })
-      await startJob($)
-      const before = await call($, { tool: 'Bash', command: 'ls' })
-      expect(before.deny).toContain('plan_steps')
+      await startJob($, 'Translate my resume')
       const search = await call($, { tool: 'ToolSearch', query: 'plan' })
       expect(search.deny).toBeUndefined()
+      expect(JSON.stringify(search.context ?? [])).not.toContain('automatic step')
+      const before = await call($, { tool: 'Bash', command: 'ls' })
+      expect(before.deny).toBeUndefined()
+      expect(before.text).toBe('ok')
+      expect(JSON.stringify(before.context ?? [])).toContain('plan_steps')
+      const one = (await paneTexts($, OWN_PANE, surface)).join('\n')
+      expect(one).toContain('Work on: Translate my resume')
       await call($, { tool: PLAN, steps: ['Look around', 'Answer'] })
       const after = await call($, { tool: 'Bash', command: 'ls' })
       expect(after.deny).toBeUndefined()
+      expect(JSON.stringify(after.context ?? [])).not.toContain('automatic step')
+      const all = (await paneTexts($, OWN_PANE, surface)).join('\n')
+      expect(all).not.toContain('Work on:')
+      expect(all).toContain('Look around')
     })
 
-    test('on in /config: refused before a plan', { options: { require_plan_first: true } }, async ($, on) => {
+    test('the automatic step comes once, and has a neutral name without a request text', { options: { require_plan_first: true } }, async ($, on) => {
+      await boot($, on, { surface })
+      await startJob($, '`a.ts`')
+      const first = await call($, { tool: 'Bash', command: 'ls' })
+      expect(JSON.stringify(first.context ?? [])).toContain('automatic step')
+      const second = await call($, { tool: 'Bash', command: 'ls' })
+      expect(JSON.stringify(second.context ?? [])).not.toContain('automatic step')
+      expect((await paneTexts($, OWN_PANE, surface)).join('\n')).toContain('Work on your request')
+    })
+
+    test('a long request gives a name of 40 characters at most', { options: { require_plan_first: true } }, async ($, on) => {
+      await boot($, on, { surface })
+      await startJob($, 'Please translate my whole resume into Portuguese and then email it to everyone I know')
+      await call($, { tool: 'Bash', command: 'ls' })
+      const line = (await paneTexts($, OWN_PANE, surface)).join('\n').split('\n').find(l => l.includes('Work on:')) ?? ''
+      expect(line).toContain('…')
+      expect(line.trim().replace(/^[^A-Za-z]+/, '').length).toBeLessThanOrEqual(60)
+    })
+
+    test('on in /config: the tool runs with an automatic plan', { options: { require_plan_first: true } }, async ($, on) => {
       await boot($, on, { surface })
       await startJob($)
-      expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toContain('plan_steps')
+      const ran = await call($, { tool: 'Bash', command: 'ls' })
+      expect(ran.deny).toBeUndefined()
+      expect(JSON.stringify(ran.context ?? [])).toContain('plan_steps')
     })
 
     test('false in the config file wins over /config', { options: { require_plan_first: true } }, async ($, on) => {
       await boot($, on, { surface, files: { [CONFIG]: JSON.stringify({ require_plan_first: false }) } })
       await startJob($)
-      expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toBeUndefined()
+      const ran = await call($, { tool: 'Bash', command: 'ls' })
+      expect(ran.deny).toBeUndefined()
+      expect(JSON.stringify(ran.context ?? [])).not.toContain('automatic step')
     })
 
     test('the system prompt asks for a plan, and names the rule only when it is on', async ($, on) => {
@@ -381,7 +413,7 @@ for (const surface of SURFACES) {
       const text = (await $.prompt.compose(req)).sections.find(s => s.id === 'plan-checklist:guide')?.text ?? ''
       expect(text).toContain('plan_steps')
       expect(text).toContain('report_progress')
-      expect(text).toContain('Other tools are refused')
+      expect(text).toContain('one-step plan')
     })
   })
 
@@ -595,7 +627,7 @@ for (const surface of SURFACES) {
       await boot($, on, { surface })
       await startJob($)
       expect((await call($, { tool: 'mcp__assumptions-pane__log_assumption', assumption: 'x' })).deny).toBeUndefined()
-      expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toContain('plan_steps')
+      expect(JSON.stringify((await call($, { tool: 'Bash', command: 'ls' })).context ?? [])).toContain('automatic step')
     })
 
     test('two steps that read the same once cleaned are refused', async ($, on) => {
@@ -649,11 +681,13 @@ for (const surface of SURFACES) {
       expect(report.deny).toContain('plan_steps')
     })
 
-    test('PC-01: with require_plan_first on, the new request needs its own plan', { options: { require_plan_first: true } }, async ($, on) => {
+    test('PC-01: with require_plan_first on, the new request gets its own automatic plan', { options: { require_plan_first: true } }, async ($, on) => {
       await boot($, on, { surface })
       await paused($)
       await startJob($, 'Translate my resume', 'composer', 't2')
-      expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toContain('plan_steps')
+      const ran = await call($, { tool: 'Bash', command: 'ls' })
+      expect(ran.deny).toBeUndefined()
+      expect(JSON.stringify(ran.context ?? [])).toContain('automatic step')
     })
 
     test('PC-01: the system prompt asks for plan_steps again after a pause', async ($, on) => {
@@ -669,16 +703,17 @@ for (const surface of SURFACES) {
       await startJob($)
       await call($, { tool: 'TodoWrite', todos: [{ content: 'Sneaky step', status: 'pending' }] })
       expect((await paneTexts($, OWN_PANE, surface)).join('\n')).not.toContain('Sneaky step')
-      expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toContain('plan_steps')
+      expect(JSON.stringify((await call($, { tool: 'Bash', command: 'ls' })).context ?? [])).toContain('automatic step')
     })
 
     test('PC-02: an empty TodoWrite does not open the gate', { options: { require_plan_first: true } }, async ($, on) => {
       await boot($, on, { surface })
       await startJob($)
       await call($, { tool: 'TodoWrite', todos: [] })
-      expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toContain('plan_steps')
+      expect(JSON.stringify((await call($, { tool: 'Bash', command: 'ls' })).context ?? [])).toContain('automatic step')
       await call($, { tool: 'TodoWrite', todos: [{ content: 'Real step', status: 'in_progress' }] })
-      expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toBeUndefined()
+      const ran = await call($, { tool: 'Bash', command: 'ls' })
+      expect(JSON.stringify(ran.context ?? [])).not.toContain('automatic step')
       expect((await paneTexts($, OWN_PANE, surface)).join('\n')).toContain('Real step')
     })
 
@@ -698,13 +733,14 @@ for (const surface of SURFACES) {
     })
 
     // As the README says: starting a subagent (Agent, or its older name Task) is never refused, nor are its own calls.
-    test('PC-05: starting a subagent is allowed before the plan; other tools still wait', { options: { require_plan_first: true } }, async ($, on) => {
+    test('PC-05: starting a subagent and a subagent\'s own calls get no automatic plan; other tools do', { options: { require_plan_first: true } }, async ($, on) => {
       await boot($, on, { surface })
       await startJob($)
       expect((await call($, { tool: 'Agent', prompt: 'x' })).deny).toBeUndefined()
       expect((await call($, { tool: 'Task', prompt: 'x' })).deny).toBeUndefined()
-      expect((await call($, { tool: 'Bash', command: 'ls', agentId: 'a1' })).deny).toBeUndefined()
-      expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toContain('plan_steps')
+      expect(JSON.stringify((await call($, { tool: 'Bash', command: 'ls', agentId: 'a1' })).context ?? [])).not.toContain('automatic step')
+      expect((await paneTexts($, OWN_PANE, surface)).join('\n')).not.toContain('Work on')
+      expect(JSON.stringify((await call($, { tool: 'Bash', command: 'ls' })).context ?? [])).toContain('automatic step')
     })
 
     test('PC-08: a reply after "stuck" keeps the plan', async ($, on) => {
@@ -804,11 +840,13 @@ for (const surface of SURFACES) {
     })
 
     for (const kind of ['composer', 'bridge']) {
-      test(`a person's new request (${kind}) after All done still needs a plan`, GATE, async ($, on) => {
+      test(`a person's new request (${kind}) after All done gets an automatic plan`, GATE, async ($, on) => {
         await boot($, on, { surface })
         await done($)
         await startJob($, 'Translate my resume', kind, 't2')
-        expect((await call($, { tool: 'Bash', command: 'ls' })).deny).toContain('plan_steps')
+        const ran = await call($, { tool: 'Bash', command: 'ls' })
+        expect(ran.deny).toBeUndefined()
+        expect(JSON.stringify(ran.context ?? [])).toContain('automatic step')
       })
     }
   })
