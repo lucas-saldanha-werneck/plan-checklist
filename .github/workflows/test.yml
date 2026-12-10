@@ -6,6 +6,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        claude: ['2.1.322', '2.1.337']
+        include:
+          # Drift alarm: the newest release shows up red here without blocking a merge.
+          - os: ubuntu-latest
+            claude: latest
+            experimental: true
+    continue-on-error: ${{ matrix.experimental == true }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -16,9 +23,10 @@ jobs:
         with:
           node-version: '22'
       - uses: oven-sh/setup-bun@v2
-      # Pinned, so a new Claude Code release cannot change the result without a change here.
-      - run: npm i -g @anthropic-ai/claude-code@2.1.322
+      # Pinned (2.1.322 has no Progress, 2.1.337 has one), so a new release cannot change the
+      # result without a change here. "latest" is not blocking: it only shows drift.
+      - run: npm i -g @anthropic-ai/claude-code@${{ matrix.claude }}
       - run: claude plugin validate . && claude plugin test .
       - name: hooks/stack-guest.tsx matches side-stack's copy
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.claude == '2.1.337'
         run: curl -fsSL https://raw.githubusercontent.com/lucas-saldanha-werneck/side-stack/main/hooks/stack-guest.tsx | cmp - hooks/stack-guest.tsx

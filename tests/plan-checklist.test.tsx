@@ -238,8 +238,19 @@ async function startJob($: Engine, text = 'Build my landing page', kind = 'compo
 async function paneTexts($: Engine, pane: typeof OWN_PANE | typeof STACK_PANE, surface: Surface): Promise<string[]> {
   const ui = await $.ui.mount({ plugin: 'plan-checklist', surface, ...pane })
   const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text)
+  // A Progress with no figure (a step with no report yet) stays one node and is not a Text.
+  // Its text is "▶ name Running…"; with a figure it is drawn as Box and Text.
+  const bars = (await ui.findAll({ type: 'Progress' })).map(one => one.text)
   await ui.unmount()
-  return texts
+  return [...texts, ...bars]
+}
+
+/** The labels of the Progress nodes in the pane: the active step, where the surface draws one. */
+async function progressLabels($: Engine, pane: typeof OWN_PANE | typeof STACK_PANE, surface: Surface): Promise<string[]> {
+  const ui = await $.ui.mount({ plugin: 'plan-checklist', surface, ...pane })
+  const labels = (await ui.findAll({ type: 'Progress' })).map(one => String((one.props as { label?: unknown }).label))
+  await ui.unmount()
+  return labels
 }
 
 for (const surface of SURFACES) {
@@ -288,6 +299,9 @@ for (const surface of SURFACES) {
       const all = (await paneTexts($, OWN_PANE, surface)).join('\n')
       expect(all).toContain('✓ Read your notes')
       expect(all).toContain('▶')
+      // Where the surface draws a Progress, its label is the step that started next.
+      const labels = await progressLabels($, OWN_PANE, surface)
+      if (labels.length > 0) expect(labels).toEqual(['▶ Build the page'])
       expect(all).not.toContain('Done')
     })
 
