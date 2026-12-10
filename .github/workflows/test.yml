@@ -28,5 +28,5 @@ jobs:
       - run: npm i -g @anthropic-ai/claude-code@${{ matrix.claude }}
       - run: claude plugin validate . && claude plugin test .
       - name: hooks/stack-guest.tsx matches side-stack's copy
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.claude == '2.1.337'
         run: curl -fsSL https://raw.githubusercontent.com/lucas-saldanha-werneck/side-stack/main/hooks/stack-guest.tsx | cmp - hooks/stack-guest.tsx
